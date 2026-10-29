@@ -26,6 +26,15 @@ public class SubmissionMapper {
             List<SubmissionTestCaseResult> results,
             boolean resultsVisible
     ) {
+        return toCandidateView(submission, results, resultsVisible, false);
+    }
+
+    public SubmissionCandidateView toCandidateView(
+            Submission submission,
+            List<SubmissionTestCaseResult> results,
+            boolean resultsVisible,
+            boolean scoreVisible
+    ) {
         if (!resultsVisible) {
             return new SubmissionCandidateView(
                     submission.getId(),
@@ -81,7 +90,7 @@ public class SubmissionMapper {
                 submission.getSubmissionType(),
                 submission.getLanguage(),
                 submission.getStatus(),
-                submission.getScore(),
+                scoreVisible ? submission.getScore() : null,
                 submission.getPassedCount(),
                 submission.getTotalCount(),
                 submission.getSubmittedAt(),
@@ -139,6 +148,7 @@ public class SubmissionMapper {
                 submission.getCompileOutput(),
                 submission.getSubmittedAt(),
                 submission.getEvaluatedAt(),
+                submission.isQuestionChanged(),
                 testCaseResults
         );
     }

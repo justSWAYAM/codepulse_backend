@@ -2,6 +2,8 @@ package com.codepulse_backend.submission.service;
 import com.codepulse_backend.common.dto.PagedResponse;
 import com.codepulse_backend.common.audit.AuditService;
 import com.codepulse_backend.common.exception.BadRequestException;
+import com.codepulse_backend.common.exception.AccessDeniedException;
+import com.codepulse_backend.session.SessionAssignedQuestionRepository;
 import com.codepulse_backend.common.exception.ConflictException;
 import com.codepulse_backend.common.exception.ExecutionBusyException;
 import com.codepulse_backend.common.exception.SubmissionQueueUnavailableException;
@@ -73,6 +75,7 @@ public class SubmissionService {
     private final AuditService auditService;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
     private final ResultVisibilityService resultVisibility;
+    private final SessionAssignedQuestionRepository sessionAssignedQuestionRepository;
 
     public SubmissionService(
             QuestionRepository questionRepository,
@@ -92,7 +95,8 @@ public class SubmissionService {
             UserRepository userRepository,
             AuditService auditService,
             org.springframework.context.ApplicationEventPublisher eventPublisher,
-            ResultVisibilityService resultVisibility
+            ResultVisibilityService resultVisibility,
+            SessionAssignedQuestionRepository sessionAssignedQuestionRepository
     ) {
         this.questionRepository = questionRepository;
         this.contestRepository = contestRepository;
@@ -112,6 +116,7 @@ public class SubmissionService {
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
         this.resultVisibility = resultVisibility;
+        this.sessionAssignedQuestionRepository = sessionAssignedQuestionRepository;
     }
 
     /**
@@ -385,6 +390,12 @@ public class SubmissionService {
                         .orElseThrow(() -> new ConflictException("NO_ACTIVE_SESSION",
                                 "No active exam session for this contest"));
 
+        if (contest.isRandomizeQuestions()) {
+            if (!sessionAssignedQuestionRepository.existsBySessionIdAndQuestionId(session.getId(), questionId)) {
+                throw new AccessDeniedException("This question is not assigned to your exam session");
+            }
+        }
+
         SupportedLanguage supportedLanguage;
 
         try {
@@ -480,12 +491,13 @@ public class SubmissionService {
         accessGuard.assertCandidateOwns(submission, viewerId);
 
         // Plan 2.10: verdicts are visible while the exam runs; after it ends they stay
-        // hidden until Module 9 publishes results.
-        boolean resultsVisible = sessionRepository.findById(submission.getSessionId())
-                .map(this::verdictsVisible)
-                .orElse(false);
+        // hidden until Module 9 publishes results. Earned scores remain hidden until published.
+        AssessmentSession session = sessionRepository.findById(submission.getSessionId())
+                .orElse(null);
+        boolean resultsVisible = session != null && verdictsVisible(session);
+        boolean scoreVisible = session != null && resultVisibility.isPublished(session.getContestId());
 
-        return submissionMapper.toCandidateView(submission, results, resultsVisible);
+        return submissionMapper.toCandidateView(submission, results, resultsVisible, scoreVisible);
     }
 
     /** While the exam runs, or once Module 9 has published the contest's results. */
@@ -519,16 +531,21 @@ public class SubmissionService {
         }
 
         // Plan 2.10: once the session is over, verdicts stay hidden until results are published
-        boolean resultsVisible = page.isEmpty() || sessionRepository
-                .findById(page.getContent().get(0).getSessionId())
-                .map(this::verdictsVisible)
-                .orElse(false);
+        AssessmentSession session = page.isEmpty()
+                ? null
+                : sessionRepository.findById(page.getContent().get(0).getSessionId()).orElse(null);
+        boolean resultsVisible = session != null && verdictsVisible(session);
+        boolean scoreVisible = session != null && resultVisibility.isPublished(session.getContestId());
 
         final UUID finalCountedId = countedSubmissionId;
         List<SubmissionSummaryResponse> content = page.getContent().stream()
-                .map(sub -> resultsVisible
-                        ? SubmissionSummaryResponse.from(sub, sub.getId().equals(finalCountedId))
-                        : SubmissionSummaryResponse.withoutResults(sub))
+                .map(sub -> {
+                    if (!resultsVisible) {
+                        return SubmissionSummaryResponse.withoutResults(sub);
+                    }
+                    SubmissionSummaryResponse resp = SubmissionSummaryResponse.from(sub, sub.getId().equals(finalCountedId));
+                    return scoreVisible ? resp : resp.withScore(null);
+                })
                 .toList();
 
         return new PagedResponse<>(

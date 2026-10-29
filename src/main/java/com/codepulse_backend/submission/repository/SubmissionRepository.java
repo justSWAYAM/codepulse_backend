@@ -68,6 +68,11 @@ public interface SubmissionRepository
             SubmissionStatus status
     );
 
+    List<Submission> findAllBySessionIdAndQuestionId(
+            UUID sessionId,
+            UUID questionId
+    );
+
     @Query("""
         SELECT s
         FROM Submission s

@@ -4,6 +4,7 @@ import com.codepulse_backend.common.enums.Difficulty;
 import com.codepulse_backend.common.enums.QuestionType;
 import com.codepulse_backend.library.imports.config.ImportProperties;
 import com.codepulse_backend.library.imports.dto.ImportQuestionItem;
+import com.codepulse_backend.library.imports.dto.SampleTestCaseImportItem;
 import com.codepulse_backend.question.dto.CreateLibraryQuestionRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -43,6 +44,28 @@ class QuestionImportMapperTest {
         CreateLibraryQuestionRequest req2 = mapper.toRequest(QuestionType.DSA, subjectId, explicitLimits);
         assertThat(req2.timeLimitMs()).isEqualTo(3000);
         assertThat(req2.memoryLimitKb()).isEqualTo(524288);
+    }
+
+    @Test
+    @DisplayName("DSA sample test cases map to CreateTestCaseRequest list with isSample=true")
+    void dsaSampleTestCasesMapping() {
+        ImportQuestionItem item = new ImportQuestionItem(
+                "Two Sum", "Description", "EASY", 10, 2000, 262144,
+                List.of(
+                        new SampleTestCaseImportItem("8 9\n1 2 4 5 6 7 8", "0 1"),
+                        new SampleTestCaseImportItem("3 6\n3 2 4", "1 2")
+                ),
+                null, null, null, null, null);
+        CreateLibraryQuestionRequest req = mapper.toRequest(QuestionType.DSA, subjectId, item);
+        assertThat(req.sampleTestCases()).hasSize(2);
+        assertThat(req.sampleTestCases().get(0).input()).isEqualTo("8 9\n1 2 4 5 6 7 8");
+        assertThat(req.sampleTestCases().get(0).expectedOutput()).isEqualTo("0 1");
+        assertThat(req.sampleTestCases().get(0).isSample()).isTrue();
+        assertThat(req.sampleTestCases().get(0).weight()).isEqualTo(1);
+        assertThat(req.sampleTestCases().get(1).input()).isEqualTo("3 6\n3 2 4");
+        assertThat(req.sampleTestCases().get(1).expectedOutput()).isEqualTo("1 2");
+
+        assertThat(mapper.detail(QuestionType.DSA, item)).isEqualTo("time 2000 ms · memory 262144 KB · 2 sample cases");
     }
 
     @Test

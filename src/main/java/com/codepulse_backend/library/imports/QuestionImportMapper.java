@@ -6,6 +6,7 @@ import com.codepulse_backend.library.imports.config.ImportProperties;
 import com.codepulse_backend.library.imports.dto.ImportQuestionItem;
 import com.codepulse_backend.question.dto.CreateLibraryQuestionRequest;
 import com.codepulse_backend.question.dto.McqOptionRequest;
+import com.codepulse_backend.testcase.dto.CreateTestCaseRequest;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
@@ -34,11 +35,23 @@ public class QuestionImportMapper {
         Boolean orderMatters = null;
         String modelAnswer = null;
         List<McqOptionRequest> options = null;
+        List<CreateTestCaseRequest> sampleTestCases = null;
 
         switch (type) {
             case DSA -> {
                 timeLimitMs = it.timeLimitMs() != null ? it.timeLimitMs() : props.defaultTimeLimitMs();
                 memoryLimitKb = it.memoryLimitKb() != null ? it.memoryLimitKb() : props.defaultMemoryLimitKb();
+                if (it.sampleTestCases() != null) {
+                    sampleTestCases = it.sampleTestCases().stream()
+                            .filter(Objects::nonNull)
+                            .map(tc -> new CreateTestCaseRequest(
+                                    tc.input(),
+                                    tc.expectedOutput(),
+                                    true,
+                                    1
+                            ))
+                            .toList();
+                }
             }
             case SQL -> {
                 timeLimitMs = it.timeLimitMs() != null ? it.timeLimitMs() : props.defaultTimeLimitMs();
@@ -66,7 +79,8 @@ public class QuestionImportMapper {
                 schemaSql,
                 orderMatters,
                 modelAnswer,
-                options
+                options,
+                sampleTestCases
         );
     }
 
@@ -88,8 +102,15 @@ public class QuestionImportMapper {
 
     public String detail(QuestionType type, ImportQuestionItem it) {
         return switch (type) {
-            case DSA -> "time " + (it.timeLimitMs() != null ? it.timeLimitMs() : props.defaultTimeLimitMs()) + " ms · memory "
-                    + (it.memoryLimitKb() != null ? it.memoryLimitKb() : props.defaultMemoryLimitKb()) + " KB";
+            case DSA -> {
+                String base = "time " + (it.timeLimitMs() != null ? it.timeLimitMs() : props.defaultTimeLimitMs()) + " ms · memory "
+                        + (it.memoryLimitKb() != null ? it.memoryLimitKb() : props.defaultMemoryLimitKb()) + " KB";
+                if (it.sampleTestCases() != null && !it.sampleTestCases().isEmpty()) {
+                    int count = it.sampleTestCases().size();
+                    yield base + " · " + count + " sample case" + (count == 1 ? "" : "s");
+                }
+                yield base;
+            }
             case SQL -> "schema: " + countStatements(it.schemaSql()) + " statements · orderMatters=" + Boolean.TRUE.equals(it.orderMatters());
             case MCQ -> (it.options() == null ? 0 : it.options().size()) + " options · correct: "
                     + (it.correct() == null ? "-" : it.correct().stream().map(String::valueOf).collect(Collectors.joining(",")));

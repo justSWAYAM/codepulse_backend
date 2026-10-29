@@ -32,6 +32,26 @@ public class QuestionImportValidator {
             case DSA -> {
                 if (it.timeLimitMs() != null && it.timeLimitMs() <= 0)       e.add("timeLimitMs must be greater than 0");
                 if (it.memoryLimitKb() != null && it.memoryLimitKb() <= 0)   e.add("memoryLimitKb must be greater than 0");
+                if (it.sampleTestCases() != null) {
+                    if (it.sampleTestCases().isEmpty()) {
+                        e.add("sampleTestCases must not be empty if provided");
+                    } else {
+                        for (int i = 0; i < it.sampleTestCases().size(); i++) {
+                            var tc = it.sampleTestCases().get(i);
+                            int num = i + 1;
+                            if (tc == null) {
+                                e.add("sample test case " + num + " is empty");
+                            } else {
+                                if (isBlank(tc.input())) {
+                                    e.add("sample test case " + num + " input is required");
+                                }
+                                if (isBlank(tc.expectedOutput())) {
+                                    e.add("sample test case " + num + " expectedOutput is required");
+                                }
+                            }
+                        }
+                    }
+                }
             }
             case SQL -> {
                 if (isBlank(it.schemaSql())) {

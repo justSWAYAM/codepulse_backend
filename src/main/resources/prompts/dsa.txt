@@ -1,12 +1,22 @@
 Convert the coding problems in the text below into a JSON array. Return ONLY the JSON (one code block, no commentary).
 Each item must look like:
-{"title":"Problem name","description":"Full problem statement in Markdown","difficulty":"MEDIUM","points":10,"timeLimitMs":2000,"memoryLimitKb":262144}
+{"title":"Problem name","description":"Full problem statement in Markdown","difficulty":"MEDIUM","points":10,"timeLimitMs":2000,"memoryLimitKb":262144,"sampleTestCases":[{"input":"8 9\n1 2 4 5 6 7 8","expectedOutput":"0 1"},{"input":"3 6\n3 2 4","expectedOutput":"1 2"}]}
 Rules:
 - title: a short problem name.
-- description: the full statement in Markdown: story, input format, output format, constraints, and sample input/output. Escape line breaks as \n inside the JSON string.
+- description: the full statement in Markdown: story, input format, output format, constraints, sample input/output, and a clear explanation for each sample test case showing step-by-step how the output is derived from the input. Escape line breaks as \n inside the JSON string.
 - difficulty must be exactly EASY, MEDIUM or HARD.
 - points: a positive whole number; use the marks given in the text, otherwise 10.
 - timeLimitMs (milliseconds) and memoryLimitKb (kilobytes): include them only if the text states limits; otherwise leave both out.
-- Do NOT include test cases. Do not invent problems that are not in the text.
+- sampleTestCases: MUST include exactly 2 sample (non-hidden) test cases, each with "input" and "expectedOutput".
+- Sample explanations (LeetCode / Codeforces style):
+  * For each sample test case included in the Markdown description, provide a clear "Explanation" section clarifying why the given input produces that expected output.
+- Input format & ordering rules (LeetCode / Codeforces competitive programming style):
+  * When a problem takes multiple inputs (e.g. single integers/scalars and an array/multi-line elements), ALL single/scalar values (like array length n, target value, matrix dimensions, queries count) MUST come first, followed by the array, list, or multi-element lines.
+  * Example: for a problem with array length n=8, target=9, and array=[1, 2, 4, 5, 6, 7, 8], the input MUST be formatted as:
+    8 9
+    1 2 4 5 6 7 8
+    (or 8 on line 1, 9 on line 2, and the array elements on line 3).
+  * Ensure the problem description's "Input Format" section and the "sampleTestCases" input strings follow this exact same input ordering consistently.
+- Do NOT invent problems that are not in the text.
 TEXT:
 <paste your problems here>

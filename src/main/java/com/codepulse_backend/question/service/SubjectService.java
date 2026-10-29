@@ -1,15 +1,19 @@
 package com.codepulse_backend.question.service;
 
+import com.codepulse_backend.common.enums.Role;
 import com.codepulse_backend.common.exception.DuplicateResourceException;
 import com.codepulse_backend.common.exception.ResourceNotFoundException;
 import com.codepulse_backend.question.dto.CreateSubjectRequest;
 import com.codepulse_backend.question.dto.SubjectResponse;
+import com.codepulse_backend.question.entity.Question;
 import com.codepulse_backend.question.entity.Subject;
+import com.codepulse_backend.question.repository.QuestionRepository;
 import com.codepulse_backend.question.repository.SubjectRepository;
 import com.codepulse_backend.user.User;
 import com.codepulse_backend.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -29,6 +33,7 @@ import java.util.UUID;
 public class SubjectService {
 
     private final SubjectRepository subjectRepository;
+    private final QuestionRepository questionRepository;
     private final UserRepository userRepository;
 
     // ─── List ─────────────────────────────────────────────────────────────────
@@ -64,6 +69,53 @@ public class SubjectService {
                 currentUser.getEmail(), saved.getId());
 
         return toResponse(saved);
+    }
+
+    // ─── Delete ───────────────────────────────────────────────────────────────
+
+    @Transactional
+    public void deleteSubject(UUID id) {
+        Subject subject = getSubjectEntityById(id);
+        User currentUser = getCurrentUser();
+
+        boolean isAdmin = currentUser.getRole() == Role.ADMIN;
+        boolean isCreator = subject.getCreatedBy() != null && subject.getCreatedBy().equals(currentUser.getId());
+
+        if (!isAdmin && !isCreator) {
+            throw new AccessDeniedException("Only the creator or an Admin can delete this subject folder");
+        }
+
+        // Detach all questions from this subject so they remain in the library as unfiled questions
+        questionRepository.detachSubjectFromQuestions(id);
+
+        subjectRepository.delete(subject);
+        log.info("Subject folder '{}' (id: {}) deleted by {}", subject.getName(), id, currentUser.getEmail());
+    }
+
+    // ─── Add / Assign Questions to Subject ───────────────────────────────────
+
+    @Transactional
+    public void addQuestionsToSubject(UUID subjectId, List<UUID> questionIds) {
+        Subject subject = getSubjectEntityById(subjectId);
+        User currentUser = getCurrentUser();
+
+        boolean isAdmin = currentUser.getRole() == Role.ADMIN;
+        boolean isCreator = subject.getCreatedBy() != null && subject.getCreatedBy().equals(currentUser.getId());
+
+        if (!isAdmin && !isCreator) {
+            throw new AccessDeniedException("Only the folder creator or an Admin can add questions to this folder");
+        }
+
+        List<Question> questions = questionRepository.findAllById(questionIds);
+        for (Question q : questions) {
+            if (q.getContestId() != null) {
+                throw new IllegalArgumentException("Contest questions cannot be filed into the question library");
+            }
+            q.setSubject(subject);
+        }
+
+        questionRepository.saveAll(questions);
+        log.info("{} question(s) assigned to subject folder '{}' by {}", questions.size(), subject.getName(), currentUser.getEmail());
     }
 
     // ─── Get by ID (used internally by library service) ──────────────────────

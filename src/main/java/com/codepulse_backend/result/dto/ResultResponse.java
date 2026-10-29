@@ -32,7 +32,9 @@ public record ResultResponse(
         Long timeTakenSeconds,
         boolean published,
         Instant computedAt,
-        List<QuestionResultView> questions
+        List<QuestionResultView> questions,
+        BigDecimal penaltyScore,
+        int questionChangeCount
 ) {
     public record QuestionResultView(
             UUID questionId,

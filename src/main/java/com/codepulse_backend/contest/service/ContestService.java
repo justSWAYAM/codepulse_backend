@@ -12,7 +12,13 @@ import com.codepulse_backend.contest.entity.Contest;
 import com.codepulse_backend.contest.entity.ContestCandidate;
 import com.codepulse_backend.contest.repository.ContestCandidateRepository;
 import com.codepulse_backend.contest.repository.ContestRepository;
+import com.codepulse_backend.question.entity.McqOption;
+import com.codepulse_backend.question.entity.Question;
+import com.codepulse_backend.question.repository.McqOptionRepository;
+import com.codepulse_backend.question.repository.QuestionRepository;
 import com.codepulse_backend.session.AssessmentSessionRepository;
+import com.codepulse_backend.testcase.entity.TestCase;
+import com.codepulse_backend.testcase.repository.TestCaseRepository;
 import com.codepulse_backend.user.User;
 import com.codepulse_backend.user.dto.UserSummaryResponse;
 import com.codepulse_backend.user.repository.UserRepository;
@@ -20,12 +26,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -40,6 +48,10 @@ public class ContestService {
     private final ContestCandidateRepository contestCandidateRepository;
     private final UserRepository userRepository;
     private final AssessmentSessionRepository assessmentSessionRepository;
+    private final QuestionRepository questionRepository;
+    private final TestCaseRepository testCaseRepository;
+    private final McqOptionRepository mcqOptionRepository;
+    private final JdbcTemplate jdbcTemplate;
     private final AuditService auditService;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
@@ -61,6 +73,8 @@ public class ContestService {
                 .durationMinutes(request.durationMinutes())
                 .allowedLanguages(request.allowedLanguages())
                 .status(ContestStatus.DRAFT)
+                .randomizeQuestions(request.randomizeQuestions() != null && request.randomizeQuestions())
+                .questionsPerCandidate(request.questionsPerCandidate())
                 .build();
 
         Contest saved = contestRepository.save(contest);
@@ -90,6 +104,19 @@ public class ContestService {
         if (request.endTime() != null)          contest.setEndTime(request.endTime());
         if (request.durationMinutes() != null)  contest.setDurationMinutes(request.durationMinutes());
         if (request.allowedLanguages() != null) contest.setAllowedLanguages(request.allowedLanguages());
+        if (request.randomizeQuestions() != null) contest.setRandomizeQuestions(request.randomizeQuestions());
+        if (request.questionsPerCandidate() != null) contest.setQuestionsPerCandidate(request.questionsPerCandidate());
+
+        if (contest.isRandomizeQuestions()) {
+            if (contest.getQuestionsPerCandidate() == null || contest.getQuestionsPerCandidate() < 1) {
+                throw new InvalidStateException("When random question assignment is enabled, questionsPerCandidate must be at least 1");
+            }
+            long questionCount = questionRepository.countByContestId(id);
+            if (questionCount > 0 && contest.getQuestionsPerCandidate() > questionCount) {
+                throw new InvalidStateException("Questions per candidate (" + contest.getQuestionsPerCandidate()
+                        + ") cannot exceed total question pool (" + questionCount + ")");
+            }
+        }
 
         // Re-validate time range if either was changed
         if (!contest.getEndTime().isAfter(contest.getStartTime())) {
@@ -106,24 +133,35 @@ public class ContestService {
     // ─── Delete ───────────────────────────────────────────────────────────────
 
     /**
-     * Questions, test cases and candidate assignments cascade in the DB. Sessions and
-     * submissions don't, so contests that have started (and hold exam records) are kept.
+     * Contests cannot be deleted while ONGOING (live). When deleting non-live contests
+     * (DRAFT, PUBLISHED, or COMPLETED), all dependent session, submission, and result records
+     * are cleanly purged in foreign-key order.
      */
     @Transactional
     public void deleteContest(UUID id) {
         Contest contest = findContestById(id);
         User currentUser = getCurrentAuthenticatedUser();
 
-        if (contest.getStatus() == ContestStatus.ONGOING || contest.getStatus() == ContestStatus.COMPLETED) {
-            throw new InvalidStateException("Only DRAFT or PUBLISHED contests can be deleted. Current status: " + contest.getStatus());
+        if (contest.getStatus() == ContestStatus.ONGOING) {
+            throw new InvalidStateException("Cannot delete a contest while it is live. Wait for it to complete or end it first.");
         }
-        if (assessmentSessionRepository.existsByContestId(id)) {
-            throw new InvalidStateException("Contest has exam sessions and can't be deleted");
-        }
+
+        // Clean up dependent records in foreign-key order
+        jdbcTemplate.update("DELETE FROM result_question_scores WHERE result_id IN (SELECT id FROM results WHERE contest_id = ?)", id);
+        jdbcTemplate.update("DELETE FROM manual_evaluations WHERE session_id IN (SELECT id FROM assessment_sessions WHERE contest_id = ?)", id);
+        jdbcTemplate.update("DELETE FROM results WHERE contest_id = ?", id);
+        jdbcTemplate.update("DELETE FROM submission_test_case_results WHERE submission_id IN (SELECT s.id FROM submissions s JOIN assessment_sessions a ON a.id = s.session_id WHERE a.contest_id = ?)", id);
+        jdbcTemplate.update("DELETE FROM submissions WHERE session_id IN (SELECT id FROM assessment_sessions WHERE contest_id = ?)", id);
+        jdbcTemplate.update("DELETE FROM assessment_sessions WHERE contest_id = ?", id);
+        jdbcTemplate.update("DELETE FROM mcq_options WHERE question_id IN (SELECT id FROM questions WHERE contest_id = ?)", id);
+        jdbcTemplate.update("DELETE FROM test_cases WHERE question_id IN (SELECT id FROM questions WHERE contest_id = ?)", id);
+        jdbcTemplate.update("DELETE FROM questions WHERE contest_id = ?", id);
+        jdbcTemplate.update("DELETE FROM contest_candidates WHERE contest_id = ?", id);
 
         contestRepository.delete(contest);
         auditService.log(currentUser.getId(), "CONTEST_DELETED", "CONTEST", id,
                 "Admin deleted contest: " + contest.getTitle());
+        log.info("Contest {} ({}) deleted by {}", id, contest.getTitle(), currentUser.getEmail());
     }
 
     // ─── Publish ──────────────────────────────────────────────────────────────
@@ -144,6 +182,17 @@ public class ContestService {
 
         if (!contest.getStartTime().isAfter(Instant.now())) {
             throw new InvalidStateException("Cannot publish a contest whose start time has passed. Update the schedule first.");
+        }
+
+        if (contest.isRandomizeQuestions()) {
+            if (contest.getQuestionsPerCandidate() == null || contest.getQuestionsPerCandidate() < 1) {
+                throw new InvalidStateException("Cannot publish contest: questionsPerCandidate must be at least 1 when random question assignment is enabled");
+            }
+            long questionCount = questionRepository.countByContestId(id);
+            if (questionCount < contest.getQuestionsPerCandidate()) {
+                throw new InvalidStateException("Cannot publish contest: questionsPerCandidate (" + contest.getQuestionsPerCandidate()
+                        + ") exceeds available questions (" + questionCount + ")");
+            }
         }
 
         contest.setStatus(ContestStatus.PUBLISHED);
@@ -232,7 +281,9 @@ public class ContestService {
                 contest.getCreatedAt(),
                 candidates,
                 contest.isResultsPublished(),
-                contest.getResultsPublishedAt()
+                contest.getResultsPublishedAt(),
+                contest.isRandomizeQuestions(),
+                contest.getQuestionsPerCandidate()
         );
     }
 
@@ -243,8 +294,8 @@ public class ContestService {
         Contest contest = findContestById(contestId);
         User currentUser = getCurrentAuthenticatedUser();
 
-        if (contest.getStatus() == ContestStatus.COMPLETED) {
-            throw new InvalidStateException("Candidates cannot be assigned to a COMPLETED contest");
+        if (contest.getStatus() == ContestStatus.ONGOING || contest.getStatus() == ContestStatus.COMPLETED) {
+            throw new InvalidStateException("Candidates cannot be assigned when contest is " + contest.getStatus());
         }
 
         int assignedCount = 0;
@@ -330,6 +381,96 @@ public class ContestService {
                 .toList();
     }
 
+    // ─── Reuse / Duplicate Contest ─────────────────────────────────────────────
+
+    /**
+     * Clones any existing contest (DRAFT, PUBLISHED, ONGOING, or COMPLETED) as a new DRAFT contest.
+     * Deep-copies the contest configuration (title copy, description, duration, allowed languages,
+     * randomization settings) and all its questions (along with their test cases and MCQ options).
+     * The schedule is initialized for tomorrow, candidate roster is empty, and status is DRAFT.
+     */
+    @Transactional
+    public ContestResponse reuseContest(UUID id) {
+        Contest original = findContestById(id);
+        User currentUser = getCurrentAuthenticatedUser();
+
+        Instant now = Instant.now();
+        Instant defaultStart = now.plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        int duration = original.getDurationMinutes() > 0 ? original.getDurationMinutes() : 60;
+        Instant defaultEnd = defaultStart.plus(Math.max(120, duration + 60), ChronoUnit.MINUTES);
+
+        Contest copy = Contest.builder()
+                .title(original.getTitle() + " (Copy)")
+                .description(original.getDescription())
+                .startTime(defaultStart)
+                .endTime(defaultEnd)
+                .durationMinutes(duration)
+                .allowedLanguages(new ArrayList<>(original.getAllowedLanguages()))
+                .status(ContestStatus.DRAFT)
+                .randomizeQuestions(original.isRandomizeQuestions())
+                .questionsPerCandidate(original.getQuestionsPerCandidate())
+                .build();
+
+        Contest savedContest = contestRepository.save(copy);
+
+        // Deep copy questions
+        List<Question> questions = questionRepository.findAllByContestIdOrderByOrderIndex(id);
+        for (Question q : questions) {
+            Question qCopy = Question.builder()
+                    .contestId(savedContest.getId())
+                    .subject(q.getSubject())
+                    .sourceQuestion(q.getSourceQuestion() != null ? q.getSourceQuestion() : q)
+                    .questionType(q.getQuestionType())
+                    .title(q.getTitle())
+                    .description(q.getDescription())
+                    .difficulty(q.getDifficulty())
+                    .points(q.getPoints())
+                    .timeLimitMs(q.getTimeLimitMs())
+                    .memoryLimitKb(q.getMemoryLimitKb())
+                    .orderIndex(q.getOrderIndex())
+                    .schemaSql(q.getSchemaSql())
+                    .orderMatters(q.getOrderMatters())
+                    .modelAnswer(q.getModelAnswer())
+                    .build();
+
+            Question savedQ = questionRepository.save(qCopy);
+
+            // Deep copy test cases
+            List<TestCase> testCases = testCaseRepository.findByQuestionIdOrderByOrderIndexAsc(q.getId());
+            for (TestCase tc : testCases) {
+                TestCase tcCopy = TestCase.builder()
+                        .questionId(savedQ.getId())
+                        .input(tc.getInput())
+                        .expectedOutput(tc.getExpectedOutput())
+                        .isSample(tc.isSample())
+                        .weight(tc.getWeight())
+                        .orderIndex(tc.getOrderIndex())
+                        .build();
+                testCaseRepository.save(tcCopy);
+            }
+
+            // Deep copy MCQ options
+            if (q.getQuestionType() != null && q.getQuestionType().name().equals("MCQ")) {
+                List<McqOption> options = mcqOptionRepository.findByQuestionIdOrderByOrderIndexAsc(q.getId());
+                for (McqOption opt : options) {
+                    McqOption optCopy = McqOption.builder()
+                            .questionId(savedQ.getId())
+                            .text(opt.getText())
+                            .isCorrect(opt.isCorrect())
+                            .orderIndex(opt.getOrderIndex())
+                            .build();
+                    mcqOptionRepository.save(optCopy);
+                }
+            }
+        }
+
+        auditService.log(currentUser.getId(), "CONTEST_REUSED", "CONTEST", savedContest.getId(),
+                "Admin reused contest " + original.getTitle() + " -> " + savedContest.getTitle());
+        log.info("Contest {} ({}) reused as {} by {}", id, original.getTitle(), savedContest.getId(), currentUser.getEmail());
+
+        return toContestResponse(savedContest);
+    }
+
     // ─── Scheduler Transition Methods (package-visible) ───────────────────────
 
     @Transactional
@@ -373,7 +514,9 @@ public class ContestService {
                 candidateCount,
                 contest.getCreatedAt(),
                 contest.isResultsPublished(),
-                contest.getResultsPublishedAt()
+                contest.getResultsPublishedAt(),
+                contest.isRandomizeQuestions(),
+                contest.getQuestionsPerCandidate()
         );
     }
 

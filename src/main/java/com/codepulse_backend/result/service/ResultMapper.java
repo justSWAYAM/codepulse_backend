@@ -80,6 +80,8 @@ public class ResultMapper {
                             result.getTotalScore(),
                             result.getAutoScore(),
                             result.getMaxScore(),
+                            result.getPenaltyScore(),
+                            result.getQuestionChangeCount(),
                             result.isAdjusted(),
                             result.getTimeTakenSeconds(),
                             cells
@@ -189,7 +191,9 @@ public class ResultMapper {
                 result.getTimeTakenSeconds(),
                 contest.isResultsPublished(),
                 result.getComputedAt(),
-                views
+                views,
+                result.getPenaltyScore(),
+                result.getQuestionChangeCount()
         );
     }
 
@@ -236,6 +240,8 @@ public class ResultMapper {
                 result.getStatus(),
                 result.getTotalScore(),
                 result.getMaxScore(),
+                result.getPenaltyScore(),
+                result.getQuestionChangeCount(),
                 result.getRank(),
                 rankedCount,
                 result.isAdjusted(),

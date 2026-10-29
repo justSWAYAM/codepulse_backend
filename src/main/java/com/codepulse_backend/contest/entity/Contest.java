@@ -48,6 +48,13 @@ public class Contest extends BaseEntity {
     @Builder.Default
     private ContestStatus status = ContestStatus.DRAFT;
 
+    @Column(name = "randomize_questions", nullable = false)
+    @Builder.Default
+    private boolean randomizeQuestions = false;
+
+    @Column(name = "questions_per_candidate")
+    private Integer questionsPerCandidate;
+
     /** Module 9: results are published when this is set. The single source of truth. */
     @Column(name = "results_published_at")
     private Instant resultsPublishedAt;

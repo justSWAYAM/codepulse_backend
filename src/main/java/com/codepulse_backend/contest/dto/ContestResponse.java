@@ -18,5 +18,7 @@ public record ContestResponse(
         long candidateCount,
         Instant createdAt,
         boolean resultsPublished,          // Module 9
-        Instant resultsPublishedAt
+        Instant resultsPublishedAt,
+        boolean randomizeQuestions,
+        Integer questionsPerCandidate
 ) {}

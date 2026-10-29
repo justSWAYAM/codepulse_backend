@@ -59,6 +59,12 @@ public class Result extends BaseEntity {
     @Column(name = "max_score", nullable = false, precision = 10, scale = 2)
     private BigDecimal maxScore = BigDecimal.ZERO;
 
+    @Column(name = "penalty_score", nullable = false, precision = 10, scale = 2)
+    private BigDecimal penaltyScore = BigDecimal.ZERO;
+
+    @Column(name = "question_change_count", nullable = false)
+    private int questionChangeCount = 0;
+
     @Column(nullable = false)
     private boolean adjusted;
 

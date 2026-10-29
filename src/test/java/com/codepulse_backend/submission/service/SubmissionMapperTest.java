@@ -99,6 +99,7 @@ class SubmissionMapperTest {
          */
         assertEquals(1, view.hiddenSummary().passed());
         assertEquals(1, view.hiddenSummary().total());
+        assertNull(view.score());
 
         // Assert on the JSON a candidate actually receives, not on toString():
         // random UUIDs made the old substring check for "30" flaky.
@@ -132,6 +133,22 @@ class SubmissionMapperTest {
         assertNull(view.totalCount());
         assertNull(view.sampleResults());
         assertNull(view.hiddenSummary());
+    }
+
+    @Test
+    void candidateViewWithScoreVisibleMustExposeScore() {
+        Submission submission = createSubmission();
+        SubmissionTestCaseResult result =
+                createResult(sampleTestCaseId, true, TestCaseResultStatus.PASSED);
+
+        SubmissionCandidateView view = mapper.toCandidateView(
+                submission,
+                List.of(result),
+                true,
+                true
+        );
+
+        assertEquals(new BigDecimal("100.00"), view.score());
     }
 
     @Test

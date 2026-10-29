@@ -19,6 +19,9 @@ import com.codepulse_backend.question.repository.QuestionRepository;
 import com.codepulse_backend.question.repository.SubjectRepository;
 import com.codepulse_backend.testcase.entity.TestCase;
 import com.codepulse_backend.testcase.repository.TestCaseRepository;
+import com.codepulse_backend.testcase.service.TestCaseService;
+import com.codepulse_backend.testcase.dto.CreateTestCaseRequest;
+import com.codepulse_backend.testcase.dto.TestCaseAdminResponse;
 import com.codepulse_backend.user.User;
 import com.codepulse_backend.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +61,7 @@ public class QuestionLibraryService {
     private final McqOptionRepository mcqOptionRepository;
     private final ContestRepository contestRepository;
     private final UserRepository userRepository;
+    private final TestCaseService testCaseService;
 
     // ─── Browse library ───────────────────────────────────────────────────────
 
@@ -105,6 +109,54 @@ public class QuestionLibraryService {
         return PagedResponse.from(mapped);
     }
 
+    // ─── Question detail ───────────────────────────────────────────────────────
+
+    /**
+     * Retrieves full details of a library question, including description,
+     * embedded test cases (for DSA/SQL), and MCQ options (for MCQ).
+     */
+    @Transactional(readOnly = true)
+    public LibraryQuestionDetailResponse getLibraryQuestionDetail(UUID questionId) {
+        Question q = getLibraryQuestionById(questionId);
+
+        String authorName = (q.getCreatedBy() != null)
+                ? userRepository.findById(q.getCreatedBy())
+                        .map(User::getFullName)
+                        .orElse("Unknown")
+                : "Unknown";
+
+        List<TestCaseAdminResponse> testCases =
+                testCaseService.getAllTestCasesForEmbedding(q.getId());
+
+        List<McqOptionAdminResponse> options =
+                q.getQuestionType() == QuestionType.MCQ
+                        ? mcqOptionRepository.findByQuestionIdOrderByOrderIndexAsc(q.getId()).stream()
+                                .map(opt -> new McqOptionAdminResponse(opt.getId(), opt.getText(), opt.isCorrect(), opt.getOrderIndex()))
+                                .toList()
+                        : List.of();
+
+        return new LibraryQuestionDetailResponse(
+                q.getId(),
+                q.getTitle(),
+                q.getDescription(),
+                q.getQuestionType(),
+                q.getDifficulty(),
+                q.getPoints(),
+                q.getTimeLimitMs(),
+                q.getMemoryLimitKb(),
+                q.getSubject() != null ? q.getSubject().getId() : null,
+                q.getSubject() != null ? q.getSubject().getName() : null,
+                authorName,
+                q.getCreatedBy(),
+                q.getCreatedAt(),
+                testCases,
+                options,
+                q.getSchemaSql(),
+                q.getOrderMatters(),
+                q.getModelAnswer()
+        );
+    }
+
     // ─── Create library question ───────────────────────────────────────────────
 
     /**
@@ -138,6 +190,22 @@ public class QuestionLibraryService {
                 .build();
 
         Question saved = questionRepository.save(question);
+
+        // Persist sample test cases if present (e.g. for DSA)
+        if (request.sampleTestCases() != null && !request.sampleTestCases().isEmpty()) {
+            int idx = 0;
+            for (CreateTestCaseRequest tcReq : request.sampleTestCases()) {
+                TestCase tc = TestCase.builder()
+                        .questionId(saved.getId())
+                        .input(tcReq.input())
+                        .expectedOutput(tcReq.expectedOutput())
+                        .isSample(true)
+                        .weight(tcReq.weight() > 0 ? tcReq.weight() : 1)
+                        .orderIndex(idx++)
+                        .build();
+                testCaseRepository.save(tc);
+            }
+        }
 
         // Persist MCQ options if present
         if (request.questionType() == QuestionType.MCQ && request.options() != null) {

@@ -5,6 +5,7 @@ import com.codepulse_backend.question.entity.Question;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -72,5 +73,12 @@ public interface QuestionRepository extends JpaRepository<Question, UUID> {
      * @param sourceQuestionId the original library question ID
      */
     boolean existsByContestIdAndSourceQuestionId(UUID contestId, UUID sourceQuestionId);
-}
 
+    /**
+     * Detaches all questions from a subject folder before the subject is deleted,
+     * ensuring questions safely remain in the global library as unfiled questions.
+     */
+    @Modifying
+    @Query("UPDATE Question q SET q.subject = NULL WHERE q.subject.id = :subjectId")
+    void detachSubjectFromQuestions(@Param("subjectId") UUID subjectId);
+}

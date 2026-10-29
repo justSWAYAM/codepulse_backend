@@ -11,5 +11,6 @@ public record SessionResponse(
         Instant endsAt,
         Instant submittedAt,
         Instant serverTime,
-        long remainingSeconds
+        long remainingSeconds,
+        int faultCount
 ) {}

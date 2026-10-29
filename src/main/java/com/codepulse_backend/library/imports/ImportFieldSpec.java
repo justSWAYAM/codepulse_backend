@@ -14,7 +14,7 @@ public final class ImportFieldSpec {
     public static List<String> fieldsFor(QuestionType type) {
         List<String> fields = new ArrayList<>(COMMON);
         switch (type) {
-            case DSA    -> fields.addAll(List.of("timeLimitMs", "memoryLimitKb"));
+            case DSA    -> fields.addAll(List.of("timeLimitMs", "memoryLimitKb", "sampleTestCases"));
             case SQL    -> fields.addAll(List.of("schemaSql", "orderMatters"));
             case MCQ    -> fields.addAll(List.of("options", "correct"));
             case THEORY -> fields.add("modelAnswer");

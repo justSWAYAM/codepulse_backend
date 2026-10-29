@@ -20,5 +20,7 @@ public record ContestDetailResponse(
         Instant createdAt,
         List<UserSummaryResponse> candidates,  // null for CANDIDATE role (scoped via backend)
         boolean resultsPublished,          // Module 9
-        Instant resultsPublishedAt
+        Instant resultsPublishedAt,
+        boolean randomizeQuestions,
+        Integer questionsPerCandidate
 ) {}

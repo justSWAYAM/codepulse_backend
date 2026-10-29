@@ -26,5 +26,10 @@ public record CreateContestRequest(
 
         @NotEmpty(message = "At least one language must be selected")
         @Size(min = 1, message = "At least one language must be selected")
-        List<String> allowedLanguages
+        List<String> allowedLanguages,
+
+        Boolean randomizeQuestions,
+
+        @Min(value = 1, message = "Questions per candidate must be at least 1")
+        Integer questionsPerCandidate
 ) {}

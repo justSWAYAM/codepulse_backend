@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -100,6 +101,11 @@ public class UserService {
             user.setRollNumber(request.rollNumber());
         }
 
+        if (request.password() != null && !request.password().isBlank()) {
+            user.setPasswordHash(passwordEncoder.encode(request.password()));
+            refreshTokenRepository.deleteAllByUserId(user.getId());
+        }
+
         User updatedUser = userRepository.save(user);
 
         User admin = getCurrentAuthenticatedUser();
@@ -111,6 +117,9 @@ public class UserService {
     @Transactional
     public UserSummaryResponse updateOwnProfile(UpdateOwnProfileRequest request) {
         User user = getCurrentAuthenticatedUser();
+        if (user.getRole() == Role.CANDIDATE) {
+            throw new AccessDeniedException("Candidates are not permitted to modify their profile information");
+        }
         user.setFullName(request.fullName());
 
         User updatedUser = userRepository.save(user);
@@ -120,6 +129,9 @@ public class UserService {
     @Transactional
     public void changePassword(ChangePasswordRequest request) {
         User user = getCurrentAuthenticatedUser();
+        if (user.getRole() == Role.CANDIDATE) {
+            throw new AccessDeniedException("Candidates are not permitted to change their password");
+        }
 
         if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
             throw new UnauthorizedException("Current password is incorrect");

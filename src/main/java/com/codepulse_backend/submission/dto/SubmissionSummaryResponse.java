@@ -18,7 +18,8 @@ public record SubmissionSummaryResponse(
         Integer passedCount,
         Integer totalCount,
         Instant submittedAt,
-        boolean counted
+        boolean counted,
+        boolean questionChanged
 ) {
 
     public static SubmissionSummaryResponse from(
@@ -35,7 +36,24 @@ public record SubmissionSummaryResponse(
                 submission.getPassedCount(),
                 submission.getTotalCount(),
                 submission.getSubmittedAt(),
-                counted
+                counted,
+                submission.isQuestionChanged()
+        );
+    }
+
+    public SubmissionSummaryResponse withScore(BigDecimal newScore) {
+        return new SubmissionSummaryResponse(
+                id,
+                questionId,
+                type,
+                language,
+                status,
+                newScore,
+                passedCount,
+                totalCount,
+                submittedAt,
+                counted,
+                questionChanged
         );
     }
 
@@ -51,7 +69,8 @@ public record SubmissionSummaryResponse(
                 null,
                 null,
                 submission.getSubmittedAt(),
-                false
+                false,
+                submission.isQuestionChanged()
         );
     }
 }

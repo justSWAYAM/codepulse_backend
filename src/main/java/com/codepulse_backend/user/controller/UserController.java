@@ -92,12 +92,14 @@ public class UserController {
     }
 
     @PutMapping("/me")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EVALUATOR')")
     public ApiResponse<UserSummaryResponse> updateOwnProfile(@Valid @RequestBody UpdateOwnProfileRequest request) {
         UserSummaryResponse updatedProfile = userService.updateOwnProfile(request);
         return new ApiResponse<>(true, updatedProfile, "Profile updated successfully", Instant.now(), null);
     }
 
     @PatchMapping("/me/password")
+    @PreAuthorize("hasAnyRole('ADMIN', 'EVALUATOR')")
     public ApiResponse<Void> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         userService.changePassword(request);
         return new ApiResponse<>(true, null, "Password changed successfully", Instant.now(), null);

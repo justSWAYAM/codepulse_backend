@@ -2,6 +2,7 @@ package com.codepulse_backend.library.imports;
 
 import com.codepulse_backend.common.enums.QuestionType;
 import com.codepulse_backend.library.imports.dto.ImportQuestionItem;
+import com.codepulse_backend.library.imports.dto.SampleTestCaseImportItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,52 @@ class QuestionImportValidatorTest {
     @Test
     @DisplayName("valid DSA question returns no errors")
     void validDsaQuestion() {
+        ImportQuestionItem item = new ImportQuestionItem(
+                "Two Sum", "Find two numbers", "EASY", 10, 2000, 262144,
+                null, null, null, null, null);
+        List<String> errors = validator.validateItem(QuestionType.DSA, item);
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    @DisplayName("valid DSA question with sample test cases returns no errors")
+    void validDsaWithSampleTestCases() {
+        ImportQuestionItem item = new ImportQuestionItem(
+                "Two Sum", "Find two numbers", "EASY", 10, 2000, 262144,
+                List.of(
+                        new SampleTestCaseImportItem("8 9\n1 2 4 5 6 7 8", "0 1"),
+                        new SampleTestCaseImportItem("3 6\n3 2 4", "1 2")
+                ),
+                null, null, null, null, null);
+        List<String> errors = validator.validateItem(QuestionType.DSA, item);
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    @DisplayName("invalid DSA sample test cases return clear validation errors")
+    void invalidDsaSampleTestCases() {
+        ImportQuestionItem emptyList = new ImportQuestionItem(
+                "Two Sum", "Find two numbers", "EASY", 10, 2000, 262144,
+                List.of(),
+                null, null, null, null, null);
+        assertThat(validator.validateItem(QuestionType.DSA, emptyList))
+                .contains("sampleTestCases must not be empty if provided");
+
+        ImportQuestionItem blankFields = new ImportQuestionItem(
+                "Two Sum", "Find two numbers", "EASY", 10, 2000, 262144,
+                List.of(
+                        new SampleTestCaseImportItem("", "0 1"),
+                        new SampleTestCaseImportItem("3 6\n3 2 4", "   ")
+                ),
+                null, null, null, null, null);
+        List<String> errors = validator.validateItem(QuestionType.DSA, blankFields);
+        assertThat(errors).contains(
+                "sample test case 1 input is required",
+                "sample test case 2 expectedOutput is required"
+        );
+    }
+
+    private void unused() {
         ImportQuestionItem item = new ImportQuestionItem(
                 "Two Sum", "Find two numbers", "EASY", 10, 2000, 262144,
                 null, null, null, null, null);

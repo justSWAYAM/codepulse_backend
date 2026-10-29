@@ -27,6 +27,8 @@ import com.codepulse_backend.result.repository.ResultQuestionScoreRepository;
 import com.codepulse_backend.result.repository.ResultRepository;
 import com.codepulse_backend.session.AssessmentSession;
 import com.codepulse_backend.session.AssessmentSessionRepository;
+import com.codepulse_backend.session.SessionAssignedQuestion;
+import com.codepulse_backend.session.SessionAssignedQuestionRepository;
 import com.codepulse_backend.session.SessionStatus;
 import com.codepulse_backend.submission.entity.Submission;
 import com.codepulse_backend.submission.repository.SubmissionRepository;
@@ -39,6 +41,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -71,6 +74,7 @@ public class ResultService {
     private final ContestCandidateRepository contestCandidateRepository;
     private final QuestionRepository questionRepository;
     private final AssessmentSessionRepository sessionRepository;
+    private final SessionAssignedQuestionRepository sessionAssignedQuestionRepository;
     private final SubmissionRepository submissionRepository;
     private final ResultRepository resultRepository;
     private final ResultQuestionScoreRepository scoreRepository;
@@ -145,14 +149,24 @@ public class ResultService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recomputeCandidateLocked(Contest contest, UUID candidateId) {
-        List<ResultCalculator.QuestionInput> questions = questionRepository
-                .findAllByContestIdOrderByOrderIndex(contest.getId()).stream()
-                .map(q -> new ResultCalculator.QuestionInput(q.getId(), q.getPoints()))
-                .toList();
-
         AssessmentSession session = sessionRepository
                 .findByContestIdAndCandidateId(contest.getId(), candidateId)
                 .orElse(null);
+
+        List<Question> questionEntities;
+        if (contest.isRandomizeQuestions() && session != null) {
+            List<SessionAssignedQuestion> assigned = sessionAssignedQuestionRepository.findAllBySessionIdOrderByAssignedOrderAsc(session.getId());
+            List<UUID> assignedIds = assigned.stream().map(SessionAssignedQuestion::getQuestionId).toList();
+            Map<UUID, Question> byId = questionRepository.findAllById(assignedIds).stream()
+                    .collect(Collectors.toMap(Question::getId, Function.identity()));
+            questionEntities = assignedIds.stream().map(byId::get).filter(Objects::nonNull).toList();
+        } else {
+            questionEntities = questionRepository.findAllByContestIdOrderByOrderIndex(contest.getId());
+        }
+
+        List<ResultCalculator.QuestionInput> questions = questionEntities.stream()
+                .map(q -> new ResultCalculator.QuestionInput(q.getId(), q.getPoints()))
+                .toList();
 
         if (session == null) {
             if (contest.getStatus() == ContestStatus.COMPLETED) {
@@ -178,8 +192,12 @@ public class ResultService {
         long systemErrors = submissionRepository.countBySessionIdAndSubmissionTypeAndStatus(
                 session.getId(), SubmissionType.SUBMIT, SubmissionStatus.SYSTEM_ERROR);
 
+        BigDecimal penaltyScore = session.getQuestionChangePenalty();
+        int questionChangeCount = session.getQuestionChangeCount();
+
         ResultCalculator.CandidateResult computed = calculator.calculate(
-                questions, counted, activeOverrides(session.getId()), systemErrors, session.getStartedAt());
+                questions, counted, activeOverrides(session.getId()), systemErrors, session.getStartedAt(),
+                penaltyScore, questionChangeCount);
 
         save(contest.getId(), candidateId, session.getId(), computed);
     }
@@ -214,38 +232,33 @@ public class ResultService {
             resultRepository.findByContestIdAndCandidateId(contestId, candidateId).ifPresent(result -> {
                 scoreRepository.deleteAllByResultId(result.getId());
                 resultRepository.delete(result);
-                resultRepository.flush();
             });
             rerank(contestId);
         }
-        resultRepository.flush();
     }
 
-    // ─── Publish ─────────────────────────────────────────────────────────────
+    // ─── Publish / Unpublish ─────────────────────────────────────────────────
 
     @Transactional
     public LeaderboardResponse publish(UUID contestId, PublishResultsRequest request, UUID actorId) {
         Contest contest = lockContest(contestId);
 
+        if (contest.getStatus() == ContestStatus.DRAFT) {
+            throw new ConflictException("CONTEST_DRAFT", "Draft contests cannot have their results published");
+        }
         if (contest.isResultsPublished()) {
-            throw new ConflictException("RESULTS_ALREADY_PUBLISHED", "These results are already published");
+            throw new ConflictException("ALREADY_PUBLISHED", "Results are already published");
         }
-        if (contest.getStatus() != ContestStatus.COMPLETED) {
-            throw new ConflictException("RESULTS_NOT_READY",
-                    "The contest hasn't finished yet. Results can be published after it ends");
-        }
-
-        // Published numbers are fresh by construction
-        recomputeAllLocked(contest);
 
         ResultReadiness readiness = readinessService.build(contest, resultRepository.findAllByContestId(contestId));
+        boolean acknowledged = request != null && request.acknowledgeFlagged();
+
         if (readiness.inProgress() > 0 || readiness.judging() > 0 || readiness.missing() > 0) {
             throw new ConflictException("RESULTS_NOT_READY", notReadyMessage(readiness));
         }
-        boolean acknowledged = request != null && request.acknowledgeFlagged();
         if (readiness.needsReview() > 0 && !acknowledged) {
-            throw new ConflictException("RESULTS_NEED_REVIEW",
-                    readiness.needsReview() + " result(s) need review. Acknowledge them to publish anyway");
+            throw new ConflictException("FLAGGED_RESULTS_UNACKNOWLEDGED",
+                    "There are results needing review. Confirm acknowledgeFlagged=true to publish anyway");
         }
 
         contest.setResultsPublishedAt(Instant.now());
@@ -291,18 +304,31 @@ public class ResultService {
         Result result = resultRepository.findByContestIdAndCandidateId(contestId, candidateId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESULT_NOT_FOUND"));
 
+        AssessmentSession session = null;
+        if (result.getSessionId() != null) {
+            session = sessionRepository.findById(result.getSessionId()).orElse(null);
+        }
+
+        List<Question> questions;
+        if (contest.isRandomizeQuestions() && session != null) {
+            List<SessionAssignedQuestion> assigned = sessionAssignedQuestionRepository.findAllBySessionIdOrderByAssignedOrderAsc(session.getId());
+            List<UUID> assignedIds = assigned.stream().map(SessionAssignedQuestion::getQuestionId).toList();
+            Map<UUID, Question> byId = questionRepository.findAllById(assignedIds).stream()
+                    .collect(Collectors.toMap(Question::getId, Function.identity()));
+            questions = assignedIds.stream().map(byId::get).filter(Objects::nonNull).toList();
+        } else {
+            questions = questionRepository.findAllByContestIdOrderByOrderIndex(contestId);
+        }
+
         List<ResultQuestionScore> scores = scoreRepository.findAllByResultId(result.getId());
-        List<Question> questions = questionRepository.findAllByContestIdOrderByOrderIndex(contestId);
         User candidate = userRepository.findById(candidateId).orElse(null);
 
-        AssessmentSession session = null;
         Map<UUID, int[]> attemptStats = new HashMap<>();
         List<ManualEvaluation> evaluations = List.of();
 
-        if (result.getSessionId() != null) {
-            session = sessionRepository.findById(result.getSessionId()).orElse(null);
+        if (session != null) {
             for (Object[] row : submissionRepository.countBySessionGroupedByQuestionAndStatus(
-                    result.getSessionId(), SubmissionType.SUBMIT)) {
+                    session.getId(), SubmissionType.SUBMIT)) {
                 UUID questionId = (UUID) row[0];
                 SubmissionStatus status = (SubmissionStatus) row[1];
                 int count = ((Number) row[2]).intValue();
@@ -312,7 +338,7 @@ public class ResultService {
                     stats[1] += count;
                 }
             }
-            evaluations = evaluationRepository.findAllBySessionIdOrderByEvaluatedAtDescCreatedAtDesc(result.getSessionId());
+            evaluations = evaluationRepository.findAllBySessionIdOrderByEvaluatedAtDescCreatedAtDesc(session.getId());
         }
 
         Map<UUID, User> evaluators = usersById(evaluations.stream().map(ManualEvaluation::getEvaluatorId).toList());
@@ -350,11 +376,23 @@ public class ResultService {
         Result result = resultRepository.findByContestIdAndCandidateId(contestId, candidateId).orElse(null);
         List<ResultQuestionScore> scores = result == null ? List.of() : scoreRepository.findAllByResultId(result.getId());
 
+        AssessmentSession session = sessionRepository.findByContestIdAndCandidateId(contestId, candidateId).orElse(null);
+        List<Question> questions;
+        if (contest.isRandomizeQuestions() && session != null) {
+            List<SessionAssignedQuestion> assigned = sessionAssignedQuestionRepository.findAllBySessionIdOrderByAssignedOrderAsc(session.getId());
+            List<UUID> assignedIds = assigned.stream().map(SessionAssignedQuestion::getQuestionId).toList();
+            Map<UUID, Question> byId = questionRepository.findAllById(assignedIds).stream()
+                    .collect(Collectors.toMap(Question::getId, Function.identity()));
+            questions = assignedIds.stream().map(byId::get).filter(Objects::nonNull).toList();
+        } else {
+            questions = questionRepository.findAllByContestIdOrderByOrderIndex(contestId);
+        }
+
         return mapper.toCandidateView(
                 contest,
                 result,
                 scores,
-                questionRepository.findAllByContestIdOrderByOrderIndex(contestId),
+                questions,
                 countedSubmissions(scores),
                 resultRepository.countByContestIdAndRankIsNotNull(contestId)
         );
@@ -406,6 +444,8 @@ public class ResultService {
         result.setAutoScore(computed.autoScore());
         result.setTotalScore(computed.totalScore());
         result.setMaxScore(computed.maxScore());
+        result.setPenaltyScore(computed.penaltyScore());
+        result.setQuestionChangeCount(computed.questionChangeCount());
         result.setAdjusted(computed.adjusted());
         result.setTimeTakenSeconds(computed.timeTakenSeconds());
         result.setComputedAt(Instant.now());

@@ -11,6 +11,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -45,4 +46,16 @@ public class AssessmentSession extends BaseEntity {
 
     @Column(name = "submitted_at")
     private Instant submittedAt;
+
+    @Column(name = "fault_count", nullable = false)
+    private int faultCount = 0;
+
+    @Column(name = "violation_log", columnDefinition = "TEXT")
+    private String violationLog;
+
+    @Column(name = "question_change_count", nullable = false)
+    private int questionChangeCount = 0;
+
+    @Column(name = "question_change_penalty", nullable = false, precision = 10, scale = 2)
+    private BigDecimal questionChangePenalty = BigDecimal.ZERO;
 }

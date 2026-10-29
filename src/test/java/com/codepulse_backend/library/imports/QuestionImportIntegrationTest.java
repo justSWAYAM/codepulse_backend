@@ -49,6 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @ActiveProfiles("test")
+@org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 class QuestionImportIntegrationTest {
 
     @Autowired private WebApplicationContext context;
@@ -88,6 +89,7 @@ class QuestionImportIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
         auditLogRepository.deleteAll();
         mcqOptionRepository.deleteAll();
         testCaseRepository.deleteAll();
@@ -220,6 +222,68 @@ class QuestionImportIntegrationTest {
                         .header("Authorization", bearer(evaluatorA)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].hasNoTestCases").value(true));
+    }
+
+    @Test
+    @DisplayName("DSA import with sampleTestCases persists sample test cases with isSample=true")
+    void dsa_import_with_sample_test_cases_persists_sample_test_cases() throws Exception {
+        String payload = """
+                [
+                  {
+                    "title": "Two Sum Target",
+                    "description": "Find indices of two numbers adding to target.",
+                    "difficulty": "EASY",
+                    "points": 10,
+                    "timeLimitMs": 2000,
+                    "memoryLimitKb": 262144,
+                    "sampleTestCases": [
+                      {
+                        "input": "4 9\\n2 7 11 15",
+                        "expectedOutput": "0 1"
+                      },
+                      {
+                        "input": "3 6\\n3 2 4",
+                        "expectedOutput": "1 2"
+                      }
+                    ]
+                  }
+                ]
+                """;
+
+        mockMvc.perform(post("/api/library/questions/import?dryRun=false")
+                        .header("Authorization", bearer(evaluatorA))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "subjectId", subject.getId(),
+                                "type", "DSA",
+                                "payload", payload
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.result.succeededCount").value(1))
+                .andExpect(jsonPath("$.data.rows[0].detail").value("time 2000 ms · memory 262144 KB · 2 sample cases"));
+
+        List<Question> questions = questionRepository.findAll();
+        assertThat(questions).hasSize(1);
+        Question q = questions.get(0);
+        assertThat(q.getTitle()).isEqualTo("Two Sum Target");
+
+        var testCases = testCaseRepository.findByQuestionIdOrderByOrderIndexAsc(q.getId());
+        assertThat(testCases).hasSize(2);
+        assertThat(testCases.get(0).isSample()).isTrue();
+        assertThat(testCases.get(0).getInput()).isEqualTo("4 9\n2 7 11 15");
+        assertThat(testCases.get(0).getExpectedOutput()).isEqualTo("0 1");
+        assertThat(testCases.get(0).getOrderIndex()).isEqualTo(0);
+
+        assertThat(testCases.get(1).isSample()).isTrue();
+        assertThat(testCases.get(1).getInput()).isEqualTo("3 6\n3 2 4");
+        assertThat(testCases.get(1).getExpectedOutput()).isEqualTo("1 2");
+        assertThat(testCases.get(1).getOrderIndex()).isEqualTo(1);
+
+        // Verify library browsing shows hasNoTestCases = false
+        mockMvc.perform(get("/api/library/questions?subjectId=" + subject.getId())
+                        .header("Authorization", bearer(evaluatorA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].hasNoTestCases").value(false));
     }
 
     @Test

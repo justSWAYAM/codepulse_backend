@@ -11,5 +11,6 @@ public record SessionStartResponse(
         Instant endsAt,
         Instant serverTime,
         long remainingSeconds,
-        boolean resumed
+        boolean resumed,
+        int faultCount
 ) {}

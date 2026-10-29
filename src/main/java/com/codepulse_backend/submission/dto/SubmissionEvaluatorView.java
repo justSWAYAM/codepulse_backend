@@ -23,6 +23,7 @@ public record SubmissionEvaluatorView(
         String compileOutput,
         Instant submittedAt,
         Instant evaluatedAt,
+        boolean questionChanged,
         List<TestCaseResultView> testCaseResults
 ) {
 

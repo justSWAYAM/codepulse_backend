@@ -66,6 +66,13 @@ public class ContestController {
         return new ApiResponse<>(true, null, "Contest deleted successfully", Instant.now(), null);
     }
 
+    @PostMapping("/{id}/reuse")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<ContestResponse> reuseContest(@PathVariable UUID id) {
+        ContestResponse reused = contestService.reuseContest(id);
+        return new ApiResponse<>(true, reused, "Contest reused successfully as draft", Instant.now(), null);
+    }
+
     @PostMapping("/{id}/publish")
     @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<ContestResponse> publishContest(@PathVariable UUID id) {

@@ -71,6 +71,9 @@ public class Submission extends BaseEntity {
     @Column(name = "queue_attempts", nullable = false)
     private int queueAttempts = 0;
 
+    @Column(name = "question_changed", nullable = false)
+    private boolean questionChanged = false;
+
     @Version
     @Column(nullable = false)
     private Long version;

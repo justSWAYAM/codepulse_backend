@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Pure arithmetic for one candidate's result (plan 2.3, 2.4, 2.7). No repositories,
+ * Pure arithmetic for one candidate's result. No repositories,
  * so every rule is unit-testable without a database.
  */
 @Component
@@ -26,6 +26,26 @@ public class ResultCalculator {
             Map<UUID, OverrideInput> activeOverrides,
             long systemErrorSubmits,
             Instant sessionStartedAt
+    ) {
+        return calculate(
+                questionsInOrder,
+                countedByQuestion,
+                activeOverrides,
+                systemErrorSubmits,
+                sessionStartedAt,
+                BigDecimal.ZERO,
+                0
+        );
+    }
+
+    public CandidateResult calculate(
+            List<QuestionInput> questionsInOrder,
+            Map<UUID, CountedInput> countedByQuestion,
+            Map<UUID, OverrideInput> activeOverrides,
+            long systemErrorSubmits,
+            Instant sessionStartedAt,
+            BigDecimal penaltyScore,
+            int questionChangeCount
     ) {
         BigDecimal autoTotal = BigDecimal.ZERO;
         BigDecimal finalTotal = BigDecimal.ZERO;
@@ -44,8 +64,6 @@ public class ResultCalculator {
                     ? BigDecimal.ZERO
                     : counted.score();
 
-            // An override sets the question's score even if the submission it was made
-            // against no longer counts; it is then flagged for review (plan 2.6)
             BigDecimal fin = override != null ? override.adjustedScore() : auto;
             boolean outdated = override != null
                     && (counted == null || !counted.submissionId().equals(override.submissionId()));
@@ -84,10 +102,15 @@ public class ResultCalculator {
                 ? null
                 : Math.max(0L, Duration.between(sessionStartedAt, lastCountedAt).getSeconds());
 
+        BigDecimal safePenalty = penaltyScore != null ? penaltyScore : BigDecimal.ZERO;
+        BigDecimal netFinalTotal = finalTotal.subtract(safePenalty);
+
         return new CandidateResult(
                 scale(autoTotal),
-                scale(finalTotal),
+                scale(netFinalTotal),
                 scale(maxTotal),
+                scale(safePenalty),
+                questionChangeCount,
                 adjusted,
                 timeTaken,
                 reasons.isEmpty() ? ResultStatus.SCORED : ResultStatus.NEEDS_REVIEW,
@@ -106,7 +129,7 @@ public class ResultCalculator {
                     null, null, scale(BigDecimal.ZERO), scale(BigDecimal.ZERO), false));
         }
         return new CandidateResult(scale(BigDecimal.ZERO), scale(BigDecimal.ZERO), scale(max),
-                false, null, ResultStatus.ABSENT, List.of(), outcomes);
+                scale(BigDecimal.ZERO), 0, false, null, ResultStatus.ABSENT, List.of(), outcomes);
     }
 
     private static BigDecimal scale(BigDecimal value) {
@@ -124,6 +147,8 @@ public class ResultCalculator {
             BigDecimal autoScore,
             BigDecimal totalScore,
             BigDecimal maxScore,
+            BigDecimal penaltyScore,
+            int questionChangeCount,
             boolean adjusted,
             Long timeTakenSeconds,
             ResultStatus status,

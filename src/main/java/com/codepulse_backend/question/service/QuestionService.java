@@ -22,6 +22,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import com.codepulse_backend.session.AssessmentSession;
+import com.codepulse_backend.session.SessionAssignedQuestion;
+import com.codepulse_backend.session.SessionAssignedQuestionRepository;
 import com.codepulse_backend.testcase.dto.TestCaseAdminResponse;
 import com.codepulse_backend.testcase.dto.TestCaseSampleResponse;
 import com.codepulse_backend.testcase.service.TestCaseService;
@@ -37,8 +42,9 @@ public class QuestionService {
     private final AuditService auditService;
     private final TestCaseService testCaseService;
     private final com.codepulse_backend.session.SessionService sessionService;
+    private final SessionAssignedQuestionRepository sessionAssignedQuestionRepository;
 
-    // ─── Create ───────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Create â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Transactional
     public QuestionAdminResponse createQuestion(UUID contestId, CreateQuestionRequest request) {
@@ -73,7 +79,7 @@ public class QuestionService {
         return toAdminResponse(saved);
     }
 
-    // ─── Update ───────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Update â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Transactional
     public QuestionAdminResponse updateQuestion(UUID contestId, UUID questionId,
@@ -91,7 +97,7 @@ public class QuestionService {
         return toAdminResponse(questionRepository.save(question));
     }
 
-    // ─── Delete ───────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Transactional
     public void deleteQuestion(UUID contestId, UUID questionId) {
@@ -115,7 +121,7 @@ public class QuestionService {
         }
     }
 
-    // ─── List ─────────────────────────────────────────────────────────────────
+    // â”€â”€â”€ List â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Transactional(readOnly = true)
     public List<?> getQuestions(UUID contestId) {
@@ -134,15 +140,27 @@ public class QuestionService {
             if (contest.getStatus() != ContestStatus.ONGOING) {
                 throw new AccessDeniedException("Questions are only accessible when the contest is ongoing");
             }
-            sessionService.requireActiveSession(contestId, currentUser.getId());
+            AssessmentSession session = sessionService.requireActiveSession(contestId, currentUser.getId());
+            if (contest.isRandomizeQuestions()) {
+                List<SessionAssignedQuestion> assigned = sessionAssignedQuestionRepository.findAllBySessionIdOrderByAssignedOrderAsc(session.getId());
+                List<UUID> assignedIds = assigned.stream().map(SessionAssignedQuestion::getQuestionId).toList();
+                Map<UUID, Question> byId = questionRepository.findAllById(assignedIds).stream()
+                        .collect(Collectors.toMap(Question::getId, Function.identity()));
+                List<Question> candidateQuestions = assignedIds.stream()
+                        .map(byId::get)
+                        .filter(Objects::nonNull)
+                        .toList();
+                return candidateQuestions.stream().map(this::toCandidateResponse).toList();
+            }
             return questions.stream().map(this::toCandidateResponse).toList();
+
         }
 
-        // Admin / Evaluator — full view
+        // Admin / Evaluator â€” full view
         return questions.stream().map(this::toAdminResponse).toList();
     }
 
-    // ─── Detail ───────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Detail â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Transactional(readOnly = true)
     public Object getQuestionDetail(UUID contestId, UUID questionId) {
@@ -159,14 +177,20 @@ public class QuestionService {
             if (contest.getStatus() != ContestStatus.ONGOING) {
                 throw new AccessDeniedException("Questions are only accessible when the contest is ongoing");
             }
-            sessionService.requireActiveSession(contestId, currentUser.getId());
+            AssessmentSession session = sessionService.requireActiveSession(contestId, currentUser.getId());
+            if (contest.isRandomizeQuestions()) {
+                if (!sessionAssignedQuestionRepository.existsBySessionIdAndQuestionId(session.getId(), questionId)) {
+                    throw new AccessDeniedException("This question is not assigned to your session");
+                }
+            }
             return toCandidateResponse(question);
+
         }
 
         return toAdminResponse(question);
     }
 
-    // ─── Reorder ──────────────────────────────────────────────────────────────
+    // â”€â”€â”€ Reorder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @Transactional
     public List<QuestionAdminResponse> reorderQuestions(UUID contestId,
@@ -218,7 +242,7 @@ public class QuestionService {
                 .toList();
     }
 
-    // ─── Private Mappers ──────────────────────────────────────────────────────
+    // â”€â”€â”€ Private Mappers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     private QuestionAdminResponse toAdminResponse(Question q) {
         List<TestCaseAdminResponse> testCases =
@@ -258,7 +282,7 @@ public class QuestionService {
         );
     }
 
-    // ─── Private Helpers ──────────────────────────────────────────────────────
+    // â”€â”€â”€ Private Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /**
      * Finds a question by ID and validates it belongs to the given contest.

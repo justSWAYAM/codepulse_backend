@@ -64,6 +64,35 @@ public class LibraryController {
                 Instant.now(), null);
     }
 
+    /**
+     * DELETE /api/library/subjects/{id}
+     * Deletes the subject folder. All questions inside this folder are detached
+     * (subject_id becomes NULL) and safely remain in the question library.
+     * Restricted to the folder's creator or an Admin.
+     */
+    @DeleteMapping("/subjects/{id}")
+    public ApiResponse<Void> deleteSubject(@PathVariable UUID id) {
+        subjectService.deleteSubject(id);
+        return new ApiResponse<>(true, null,
+                "Subject folder deleted successfully",
+                Instant.now(), null);
+    }
+
+    /**
+     * POST /api/library/subjects/{id}/questions
+     * Assigns existing library questions to this subject folder.
+     * Restricted to the folder's creator or an Admin.
+     */
+    @PostMapping("/subjects/{id}/questions")
+    public ApiResponse<Void> addQuestionsToSubject(
+            @PathVariable UUID id,
+            @Valid @RequestBody AssignQuestionsToSubjectRequest request) {
+        subjectService.addQuestionsToSubject(id, request.questionIds());
+        return new ApiResponse<>(true, null,
+                "Questions added to subject folder",
+                Instant.now(), null);
+    }
+
     // ─── Library Questions ────────────────────────────────────────────────────
 
     /**
@@ -81,6 +110,18 @@ public class LibraryController {
         return new ApiResponse<>(true,
                 libraryService.getLibraryQuestions(subjectId, type, pageable),
                 "Library questions retrieved successfully",
+                Instant.now(), null);
+    }
+
+    /**
+     * GET /api/library/questions/{id}
+     * Returns full details of a single library question.
+     */
+    @GetMapping("/questions/{id}")
+    public ApiResponse<LibraryQuestionDetailResponse> getLibraryQuestionDetail(@PathVariable UUID id) {
+        return new ApiResponse<>(true,
+                libraryService.getLibraryQuestionDetail(id),
+                "Library question retrieved successfully",
                 Instant.now(), null);
     }
 

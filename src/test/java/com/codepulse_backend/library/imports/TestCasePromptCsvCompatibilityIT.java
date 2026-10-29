@@ -36,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @ActiveProfiles("test")
+@org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.BEFORE_CLASS)
 class TestCasePromptCsvCompatibilityIT {
 
     @Autowired private WebApplicationContext context;
@@ -105,6 +106,7 @@ class TestCasePromptCsvCompatibilityIT {
 
     @AfterEach
     void cleanUp() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
         testCaseRepository.deleteAll();
         questionRepository.deleteAll();
         subjectRepository.deleteAll();
@@ -132,6 +134,7 @@ class TestCasePromptCsvCompatibilityIT {
         mockMvc.perform(multipart("/api/questions/{id}/test-cases/bulk", dsaQuestion.getId())
                         .file(file)
                         .header("Authorization", bearer(admin)))
+
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalRows").value(8))
                 .andExpect(jsonPath("$.data.succeededCount").value(8))
@@ -154,6 +157,7 @@ class TestCasePromptCsvCompatibilityIT {
         mockMvc.perform(multipart("/api/questions/{id}/test-cases/bulk", sqlQuestion.getId())
                         .file(file)
                         .header("Authorization", bearer(admin)))
+
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalRows").value(6))
                 .andExpect(jsonPath("$.data.succeededCount").value(6))
@@ -179,6 +183,7 @@ class TestCasePromptCsvCompatibilityIT {
         mockMvc.perform(multipart("/api/questions/{id}/test-cases/bulk", dsaQuestion.getId())
                         .file(file)
                         .header("Authorization", bearer(admin)))
+
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalRows").value(3))
                 .andExpect(jsonPath("$.data.succeededCount").value(1))

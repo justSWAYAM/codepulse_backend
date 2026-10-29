@@ -362,6 +362,155 @@ class QuestionLibraryIntegrationTest {
                 .hasSize(2);
     }
 
+    @Test
+    @DisplayName("GET /api/library/questions/{id} returns full question details with test cases")
+    void getLibraryQuestionDetailReturnsFullDetails() throws Exception {
+        Subject subject = subjectRepository.save(Subject.builder()
+                .name("Algorithms").createdBy(admin.getId()).build());
+        Question libQ = questionRepository.save(Question.builder()
+                .contestId(null).subject(subject)
+                .questionType(QuestionType.DSA)
+                .title("Binary Search")
+                .description("Implement binary search in an array.")
+                .difficulty(Difficulty.EASY)
+                .points(20).timeLimitMs(1000).memoryLimitKb(131072).orderIndex(0)
+                .build());
+
+        testCaseRepository.save(TestCase.builder()
+                .questionId(libQ.getId()).input("1 2 3").expectedOutput("2")
+                .isSample(true).orderIndex(1).build());
+        testCaseRepository.save(TestCase.builder()
+                .questionId(libQ.getId()).input("4 5 6").expectedOutput("5")
+                .isSample(false).orderIndex(2).build());
+
+        mockMvc.perform(get("/api/library/questions/{id}", libQ.getId())
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.title").value("Binary Search"))
+                .andExpect(jsonPath("$.data.description").value("Implement binary search in an array."))
+                .andExpect(jsonPath("$.data.points").value(20))
+                .andExpect(jsonPath("$.data.testCases").isArray())
+                .andExpect(jsonPath("$.data.testCases.length()").value(2));
+    }
+
+    @Test
+    @DisplayName("DELETE /api/library/questions/{id} deletes the question from library")
+    void deleteLibraryQuestionRemovesQuestion() throws Exception {
+        Subject subject = subjectRepository.save(Subject.builder()
+                .name("Graphs").createdBy(admin.getId()).build());
+        Question libQ = questionRepository.save(Question.builder()
+                .contestId(null).subject(subject)
+                .questionType(QuestionType.DSA)
+                .title("BFS Traversal")
+                .description("Perform BFS on a graph.")
+                .difficulty(Difficulty.MEDIUM)
+                .points(30).timeLimitMs(2000).memoryLimitKb(262144).orderIndex(0)
+                .build());
+
+        mockMvc.perform(delete("/api/library/questions/{id}", libQ.getId())
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        assertThat(questionRepository.findById(libQ.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Evaluator can delete own subject folder; questions remain safely in library as unfiled")
+    void evaluatorCanDeleteOwnSubjectFolderAndQuestionsRemainInLibrary() throws Exception {
+        Subject trees = subjectRepository.save(Subject.builder()
+                .name("Trees").createdBy(evaluator.getId()).build());
+
+        Question libQ = questionRepository.save(Question.builder()
+                .contestId(null).subject(trees)
+                .questionType(QuestionType.DSA)
+                .title("Tree Height")
+                .description("Calculate max depth of binary tree.")
+                .difficulty(Difficulty.EASY)
+                .points(15).timeLimitMs(1000).memoryLimitKb(65536).orderIndex(0)
+                .build());
+
+        mockMvc.perform(delete("/api/library/subjects/{id}", trees.getId())
+                        .header("Authorization", bearer(evaluator)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        // Subject is gone
+        assertThat(subjectRepository.findById(trees.getId())).isEmpty();
+
+        // Question still exists in database and library, but subject is null
+        Question reloaded = questionRepository.findById(libQ.getId()).orElseThrow();
+        assertThat(reloaded).isNotNull();
+        assertThat(reloaded.getSubject()).isNull();
+
+        // Question still appears in All Questions list
+        mockMvc.perform(get("/api/library/questions")
+                        .header("Authorization", bearer(evaluator)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[?(@.title == 'Tree Height')]").exists());
+    }
+
+    @Test
+    @DisplayName("Evaluator cannot delete a subject folder created by another user")
+    void evaluatorCannotDeleteSubjectCreatedByAnotherUser() throws Exception {
+        Subject adminSubj = subjectRepository.save(Subject.builder()
+                .name("Admin Algorithms").createdBy(admin.getId()).build());
+
+        mockMvc.perform(delete("/api/library/subjects/{id}", adminSubj.getId())
+                        .header("Authorization", bearer(evaluator)))
+                .andExpect(status().isForbidden());
+
+        assertThat(subjectRepository.findById(adminSubj.getId())).isPresent();
+    }
+
+    @Test
+    @DisplayName("Admin can delete any subject folder")
+    void adminCanDeleteAnySubjectFolder() throws Exception {
+        Subject evalSubj = subjectRepository.save(Subject.builder()
+                .name("Temporary Folder").createdBy(evaluator.getId()).build());
+
+        mockMvc.perform(delete("/api/library/subjects/{id}", evalSubj.getId())
+                        .header("Authorization", bearer(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        assertThat(subjectRepository.findById(evalSubj.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Evaluator can add questions from All Questions into their created folder")
+    void evaluatorCanAddQuestionsToSubjectFolder() throws Exception {
+        Subject dp = subjectRepository.save(Subject.builder()
+                .name("Dynamic Programming").createdBy(evaluator.getId()).build());
+
+        Question unfiledQ = questionRepository.save(Question.builder()
+                .contestId(null).subject(null)
+                .questionType(QuestionType.DSA)
+                .title("Climbing Stairs")
+                .description("Count distinct ways to climb stairs.")
+                .difficulty(Difficulty.EASY)
+                .points(10).timeLimitMs(1000).memoryLimitKb(65536).orderIndex(0)
+                .build());
+
+        String payload = """
+                {
+                  "questionIds": ["%s"]
+                }
+                """.formatted(unfiledQ.getId());
+
+        mockMvc.perform(post("/api/library/subjects/{id}/questions", dp.getId())
+                        .header("Authorization", bearer(evaluator))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        Question updated = questionRepository.findById(unfiledQ.getId()).orElseThrow();
+        assertThat(updated.getSubject()).isNotNull();
+        assertThat(updated.getSubject().getId()).isEqualTo(dp.getId());
+    }
+
     // ─── Private helpers ─────────────────────────────────────────────────────
 
     private Question buildLibraryQuestion(String title, Subject subject, QuestionType type, User author) {

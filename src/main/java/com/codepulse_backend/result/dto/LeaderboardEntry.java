@@ -19,6 +19,8 @@ public record LeaderboardEntry(
         BigDecimal totalScore,
         BigDecimal autoScore,
         BigDecimal maxScore,
+        BigDecimal penaltyScore,
+        int questionChangeCount,
         boolean adjusted,
         Long timeTakenSeconds,
         List<QuestionScoreCell> questionScores

@@ -2,6 +2,7 @@ package com.codepulse_backend.question.dto;
 
 import com.codepulse_backend.common.enums.Difficulty;
 import com.codepulse_backend.common.enums.QuestionType;
+import com.codepulse_backend.testcase.dto.CreateTestCaseRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
@@ -11,7 +12,7 @@ import java.util.UUID;
 /**
  * Request body for POST /api/library/questions (create a library question).
  *
- * Type-specific fields (schemaSql, orderMatters, modelAnswer, options) are
+ * Type-specific fields (schemaSql, orderMatters, modelAnswer, options, sampleTestCases) are
  * nullable — service validates their presence based on questionType.
  *
  * timeLimitMs and memoryLimitKb default to platform standards when null;
@@ -56,6 +57,28 @@ public record CreateLibraryQuestionRequest(
         String modelAnswer,
 
         // MCQ-specific: list of options with correct flags
-        List<@Valid McqOptionRequest> options
+        List<@Valid McqOptionRequest> options,
 
-) {}
+        // DSA-specific: initial sample test cases (non-hidden)
+        List<@Valid CreateTestCaseRequest> sampleTestCases
+
+) {
+    /**
+     * Backward-compatible constructor for callers that omit sampleTestCases.
+     */
+    public CreateLibraryQuestionRequest(
+            UUID subjectId,
+            QuestionType questionType,
+            String title,
+            String description,
+            Difficulty difficulty,
+            int points,
+            Integer timeLimitMs,
+            Integer memoryLimitKb,
+            String schemaSql,
+            Boolean orderMatters,
+            String modelAnswer,
+            List<McqOptionRequest> options) {
+        this(subjectId, questionType, title, description, difficulty, points, timeLimitMs, memoryLimitKb, schemaSql, orderMatters, modelAnswer, options, null);
+    }
+}

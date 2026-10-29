@@ -20,6 +20,8 @@ public record MyResultResponse(
         ResultStatus status,
         BigDecimal totalScore,
         BigDecimal maxScore,
+        BigDecimal penaltyScore,
+        Integer questionChangeCount,
         Integer rank,
         Long rankedCount,
         Boolean adjusted,
@@ -27,7 +29,7 @@ public record MyResultResponse(
 ) {
     public static MyResultResponse unpublished(UUID contestId, String contestTitle) {
         return new MyResultResponse(contestId, contestTitle, false, null,
-                null, null, null, null, null, null, List.of());
+                null, null, null, null, null, null, null, null, List.of());
     }
 
     public record MyQuestionResult(
